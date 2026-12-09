@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stencil SFT | Adapter benchmark</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui,sans-serif; --bg:#171923; --panel:#202330; --line:#373b4e; --text:#faf0d9; --muted:#c2bdc9; --mint:#83d7ca; --gold:#f4ad68; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); }
+    header { border-bottom:1px solid var(--line); }
+    .wrap { width:min(1120px,calc(100% - 40px)); margin-inline:auto; }
+    .brand { min-height:58px; display:flex; align-items:center; font-weight:700; color:var(--text); }
+    .brand::before { content:""; width:12px; height:12px; margin-right:11px; border:2px solid var(--mint); transform:rotate(45deg); }
+    .hero { padding:40px 0 24px; }
+    h1 { font:500 clamp(2.35rem,7vw,4.7rem)/1 Georgia,serif; letter-spacing:-.048em; margin:0 0 12px; }
+    h2 { font:500 1.45rem Georgia,serif; margin:0; }
+    p { color:var(--muted); line-height:1.48; margin:.45rem 0; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; margin:0 0 16px; padding:18px; min-width:0; }
+    label { display:grid; gap:5px; font-size:.75rem; color:var(--muted); }
+    select { width:100%; color:var(--text); background:#1b1d28; border:1px solid var(--line); border-radius:6px; padding:9px; font:inherit; font-size:.88rem; }
+    select:focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+    .controls { display:grid; gap:10px; grid-template-columns:minmax(120px,.6fr) minmax(0,1fr); margin:13px 0; }
+    .table-wrap { overflow:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.88rem; min-width:470px; }
+    th, td { padding:9px 8px; border-bottom:1px solid var(--line); text-align:right; }
+    th:first-child, td:first-child { text-align:left; }
+    tbody tr:last-child td { border-bottom:0; }
+    .cases { display:grid; gap:9px; grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); margin-top:12px; }
+    .result { border:1px solid var(--line); background:#191c28; border-radius:8px; padding:12px; min-width:0; }
+    code, pre, .mono { font-family:ui-monospace,Consolas,monospace; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; min-height:2.2em; margin:.7rem 0 0; color:var(--text); font-size:.85rem; }
+    .label { color:var(--muted); font-size:.75rem; }
+    .badge { font-size:.72rem; color:var(--gold); margin-left:7px; }
+    .pass,.target { color:var(--mint); }
+    .case-question { color:var(--text); font-size:.94rem; }
+    .target { margin:.35rem 0; }
+    .legend { display:flex; flex-wrap:wrap; gap:12px; color:var(--muted); font-size:.76rem; margin:8px 0 0; }
+    canvas { display:block; width:100%; height:190px; }
+    footer { color:var(--muted); padding:8px 0 32px; font-size:.82rem; }
+    @media (max-width:540px) { .wrap { width:calc(100% - 24px); } .hero { padding:26px 0 18px; } .panel { padding:13px; } .controls { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header><div class="wrap brand">Stencil SFT</div></header>
+  <main class="wrap">
+    <section class="hero"><h1>Did the adapter learn<br> the print instructions?</h1><p>Compare unrestricted completions from a frozen SmolLM2 checkpoint and two LoRA ranks.</p></section>
+    <section class="panel">
+      <h2>Held-out benchmark</h2>
+      <div class="controls"><label>Evaluation split<select id="split"><option value="composition">Held-out compositions</option><option value="wording">Held-out wording</option></select></label><label>Print job<select id="job"></select></label></div>
+      <div class="table-wrap"><table><thead><tr><th>Model</th><th>Valid programs</th><th>Correct operators</th><th>Exact text</th><th>Completion NLL ↓</th></tr></thead><tbody id="metrics"></tbody></table></div>
+    </section>
+    <section class="panel" aria-live="polite"><h2>Inspect a completion</h2><p class="case-question" id="request"></p><div class="target mono" id="target"></div><div class="cases" id="outputs"></div></section>
+    <section class="panel"><h2>Training completion loss</h2><canvas id="losses" role="img" aria-label="Moving mean of completion loss by adapter rank"></canvas><div class="legend" id="legend"></div></section>
+    <footer id="record"></footer>
+  </main>
+  <script type="application/json" id="recorded-results">__STENCIL_RESULTS__</script>
+  <script>
+    const data = JSON.parse(document.querySelector('#recorded-results').textContent);
+    const $ = (id) => document.getElementById(id);
+    const arms = Object.entries(data.arms);
+    const color = ['#83d7ca','#f4ad68','#b4a1f4'];
+    const label = (arm) => arm === 'base' ? 'Frozen base' : `LoRA rank ${arm.split('_')[1]}`;
+    function node(tag,text,className) {
+      const element = document.createElement(tag);
+      if (text !== undefined) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+    function showJob() {
+      const index = Number($('job').value);
+      const rows = arms.map(([name,arm]) => [name,arm.metrics[$('split').value].rows[index]]);
+      $('request').textContent = rows[0][1].request;
+      $('target').textContent = rows[0][1].target;
+      $('outputs').replaceChildren(...rows.map(([name,row]) => {
+        const card = node('article',undefined,'result');
+        const status = row.semantic ? 'Correct' : row.parse ? 'Wrong operators' : 'Invalid program';
+        card.append(node('span',label(name),'label'),node('span',status,row.semantic ? 'badge pass' : 'badge'),node('pre',row.output || '(empty)'));
+        return card;
+      }));
+    }
+    function showSplit() {
+      const key = $('split').value;
+      const rows = arms.map(([name,arm]) => {
+        const {counts,cases,completion_nll} = arm.metrics[key];
+        const line = node('tr');
+        line.append(node('td',label(name)),...['parse','semantic','exact'].map((metric) => node('td',`${counts[metric]}/${cases}`)),node('td',completion_nll.toFixed(4)));
+        return line;
+      });
+      $('metrics').replaceChildren(...rows);
+      $('job').replaceChildren(...arms[0][1].metrics[key].rows.map((row,index) => new Option(row.job.replaceAll('-',' / '),index)));
+      showJob();
+    }
+    function showLosses() {
+      const canvas = $('losses');
+      const width = Math.round(canvas.clientWidth);
+      const height = 190;
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const curves = arms.filter(([,arm]) => arm.losses);
+      if (!curves.length) return;
+      const max = Math.ceil(Math.max(...curves.flatMap(([,arm]) => arm.losses)));
+      const left = 30, right = 8, top = 14, bottom = 22;
+      ctx.font = '11px ui-monospace, monospace';
+      for (let i = 0; i <= 4; i++) {
+        const y = top + (height - top - bottom) * i / 4;
+        ctx.strokeStyle = '#373b4e';
+        ctx.fillStyle = '#c2bdc9';
+        ctx.fillText((max * (1 - i / 4)).toFixed(1),1,y+4);
+        ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(width-right,y); ctx.stroke();
+      }
+      curves.forEach(([name,{losses}],index) => {
+        ctx.strokeStyle = color[index % color.length];
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        losses.forEach((_,i) => {
+          const window = losses.slice(Math.max(0,i-5),i+1);
+          const mean = window.reduce((a,b) => a+b,0) / window.length;
+          const x = left + (width-left-right) * i / Math.max(1,losses.length-1);
+          const y = height-bottom-(height-top-bottom)*mean/max;
+          if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        });
+        ctx.stroke();
+      });
+      ctx.fillText(`Updates 1–${data.updates}`,left,height-4);
+      $('legend').replaceChildren(...curves.map(([name,arm],index) => {
+        const item = node('span',`${label(name)} · ${arm.trainable_params.toLocaleString()} parameters`);
+        item.style.color = color[index % color.length];
+        return item;
+      }));
+    }
+    $('split').addEventListener('change',showSplit);
+    $('job').addEventListener('change',showJob);
+    window.addEventListener('resize',showLosses);
+    $('record').textContent = `${data.base} · ${data.adapted_layers} adapted blocks · seed ${data.seed} · CPU threads ${data.threads}`;
+    showSplit(); showLosses();
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "base_forward": {
+    "max_completion_logit_delta": 4.1961669921875e-05,
+    "completion_loss_delta": 4.76837158203125e-07
+  },
+  "adapted_forward": {
+    "max_completion_logit_delta": 3.24249267578125e-05,
+    "completion_loss_delta": 1.430511474609375e-06
+  },
+  "base_unchanged": true,
+  "base_fp32_digest": "203c00da762c6287c04d030c5eaeb79934c5b860e1080140768e5923e73b764a",
+  "adapter_tensors_changed": 56,
+  "adapter_tensor_count": 56,
+  "right_padded_batch_size": 3
+}
