@@ -34,10 +34,16 @@ def main():
     evaluation.add_argument("--output", type=Path, default=Path("runs/replay.json"))
     verification = commands.add_parser("verify", help="compare cached and native logits and check frozen weights")
     verification.add_argument("--output", type=Path, default=Path("runs/verification.json"))
+    prediction = commands.add_parser("predict", help="generate a program for a supplied print job")
+    prediction.add_argument("request")
+    prediction.add_argument("--adapter", type=Path, help="load a trained adapter instead of using the frozen base")
+    prediction.add_argument("--constrained", action="store_true", help="allow only valid program token sequences")
     args = cli.parse_args()
     torch.set_num_threads(args.threads)
     if args.command == "run" and len(set(args.rank)) != len(args.rank):
         cli.error("rank values must be unique")
+    if args.command == "predict" and not args.request.strip():
+        cli.error("provide a nonempty print request")
     model, tokenizer = load_base(args.base)
     if args.command == "run":
         result = run(model, tokenizer, args.output, args.seed, args.updates, args.batch_size,
@@ -46,6 +52,11 @@ def main():
     elif args.command == "evaluate":
         result = replay(model, tokenizer, args.adapter, args.threads)
         write_report(result, args.output)
+    elif args.command == "predict":
+        from .inference import predict_request
+
+        result = predict_request(model, tokenizer, args.request, args.adapter, args.constrained)
+        print(json.dumps(result, indent=2))
     else:
         from .verify import verify
 

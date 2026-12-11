@@ -29,6 +29,10 @@ REQUESTS = (
 )
 
 
+def request_messages(request):
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}]
+
+
 @dataclass(frozen=True)
 class Job:
     stock: str
@@ -57,7 +61,7 @@ class Example:
 
     @property
     def messages(self):
-        return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": self.request}]
+        return request_messages(self.request)
 
 
 def corpus(seed=123):

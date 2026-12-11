@@ -83,7 +83,7 @@ def nll(model, cached, boundary):
 
 
 @torch.inference_mode()
-def generate(model, tokenizer, examples, batch_size=9):
+def generate_prompts(model, tokenizer, prompts, batch_size=9, prefix_tokens=None):
     tokenizer.padding_side = "left"
     results = []
     generation = GenerationConfig(
@@ -92,13 +92,26 @@ def generate(model, tokenizer, examples, batch_size=9):
         eos_token_id=tokenizer.eos_token_id,
         pad_token_id=tokenizer.pad_token_id,
     )
-    for start in range(0, len(examples), batch_size):
-        rendered = [prompt(example, tokenizer) for example in examples[start:start + batch_size]]
-        tokens = tokenizer(rendered, padding=True, add_special_tokens=False, return_tensors="pt")
-        output = model.generate(**tokens, generation_config=generation)
-        continuation = output[:, tokens.input_ids.size(1):]
+    for start in range(0, len(prompts), batch_size):
+        tokens = tokenizer(prompts[start:start + batch_size], padding=True, add_special_tokens=False, return_tensors="pt")
+        prompt_width = tokens.input_ids.size(1)
+        generate_options = {}
+        if prefix_tokens is not None:
+            def allowed_tokens(_batch_id, ids):
+                generated = tuple(ids[prompt_width:].tolist())
+                if tokenizer.eos_token_id in generated:
+                    return [tokenizer.pad_token_id]
+                return prefix_tokens[generated]
+
+            generate_options["prefix_allowed_tokens_fn"] = allowed_tokens
+        output = model.generate(**tokens, generation_config=generation, **generate_options)
+        continuation = output[:, prompt_width:]
         results.extend(tokenizer.batch_decode(continuation, skip_special_tokens=True, clean_up_tokenization_spaces=False))
     return results
+
+
+def generate(model, tokenizer, examples, batch_size=9):
+    return generate_prompts(model, tokenizer, [prompt(example, tokenizer) for example in examples], batch_size)
 
 
 def evaluate(model, tokenizer, datasets, caches, boundary):

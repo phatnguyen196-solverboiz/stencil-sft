@@ -1,5 +1,6 @@
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 import torch
@@ -8,6 +9,7 @@ from transformers import LlamaConfig, LlamaForCausalLM
 from stencil_sft.adapter import LoRALinear, lora, prefix, restore_adapter, save_adapter
 from stencil_sft.corpus import HELD_OUT, Job, assess, corpus, parse
 from stencil_sft.experiment import IGNORE, compile_rows, supervised
+from stencil_sft.inference import grammar_prefixes
 from stencil_sft.verify import compare
 
 
@@ -55,6 +57,24 @@ class StencilTests(unittest.TestCase):
         self.assertFalse(assess("LOAD GOLD SET", job)["semantic"])
         self.assertTrue(assess("  FAN\tGOLD SET\n", job)["semantic"])
         self.assertFalse(assess("  FAN\tGOLD SET\n", job)["exact"])
+
+    def test_decoding_constraint_allows_every_program_and_eos_only_after_three_fields(self):
+        words = "LOAD FAN PRESS SEAL BLUE GOLD BLACK SET CURE STAMP".split()
+        vocabulary = {word: index + 2 for index, word in enumerate(words)}
+
+        class WordTokenizer:
+            eos_token_id = 1
+
+            def __call__(self, text, **_kwargs):
+                return SimpleNamespace(input_ids=[vocabulary[word] for word in text.split()])
+
+        prefixes = grammar_prefixes(WordTokenizer())
+        self.assertEqual(set(prefixes[()]), {vocabulary[word] for word in words[:4]})
+        terminals = {prefix for prefix, values in prefixes.items() if values == [1]}
+        self.assertEqual(len(terminals), 36)
+        self.assertTrue(all(len(prefix) == 3 for prefix in terminals))
+        for prefix in terminals:
+            self.assertIn(prefix[-1], prefixes[prefix[:-1]])
 
     def test_completion_labels_shift_and_ignore_prompt_and_padding(self):
         tokenizer = CharTokenizer()

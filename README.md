@@ -23,6 +23,15 @@ python -m unittest discover -s tests -v
 
 `run` writes both adapters and `benchmark.json` under `runs/stencil/`. `evaluate` restores the selected adapter and writes `runs/replay.json`. `verify` compares the cached computation to a native Hugging Face Llama forward and writes `runs/verification.json`.
 
+## Try your own request
+
+```sh
+python -m stencil_sft predict --adapter results/rank-2.safetensors "Print on foil in blue with a matte finish. The stock is dry."
+python -m stencil_sft predict --adapter results/rank-2.safetensors --constrained "Print on foil in blue with a matte finish. The stock is dry."
+```
+
+The JSON includes the raw continuation, syntax validity, and parsed operators. Omit `--adapter` to run the frozen model. Default prediction uses the benchmark's unrestricted greedy decoder. `--constrained` masks next tokens using prefixes of all 36 possible three-operator programs and permits EOS only after a complete program. It applies only the syntax rules. On this foil request the frozen model changes from prose to the syntactically valid `FAN GOLD STAMP`. Rank 2 produces `SEAL BLUE SET` in both modes, while rank 8 produces `FAN BLUE SET` in both modes.
+
 ## Dataset and splits
 
 The corpus enumerates 54 unique jobs from three sheet materials, three finishes, three inks, and two moisture conditions. Damp paper is the only exception to the default material preparation. This creates a small conditional rule within an otherwise factorized language-to-program task. The corpus, program interpreter for scoring, and model prompts are in [`stencil_sft/corpus.py`](stencil_sft/corpus.py).
